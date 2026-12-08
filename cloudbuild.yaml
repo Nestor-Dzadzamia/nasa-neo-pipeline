@@ -1,7 +1,7 @@
-# CI/CD: runs when a version tag is pushed, for example extract-v0.0.1
-#   1. tests:  run that function's unit tests
-#   2. deploy: deploy that function to Cloud Run functions in europe-west3
-# The trigger only fires for tags matching ^(extract|transform|load|launcher|workflow)-v\d+\.\d+\.\d+$
+# CI/CD: runs when a semantic version tag is pushed, for example 0.1.0
+#   1. tests:  run every unit test
+#   2. deploy: deploy each Cloud Function whose code or settings changed since its last deploy
+# The trigger only fires for tags matching ^\d+\.\d+\.\d+$
 
 steps:
   - id: tests
@@ -9,46 +9,66 @@ steps:
     script: |
       #!/usr/bin/env bash
       set -euo pipefail
-      FUNCTION="${TAG_NAME%-v*}"
-      pip install --quiet --root-user-action=ignore -r "src/pipeline/functions/${FUNCTION}/requirements.txt" pytest
-      python -m pytest -q "tests/test_${FUNCTION}.py"
+      for requirements in src/pipeline/functions/*/requirements.txt; do
+        pip install --quiet --root-user-action=ignore -r "${requirements}"
+      done
+      pip install --quiet --root-user-action=ignore pytest
+      python -m pytest -q tests
 
   - id: deploy
     name: gcr.io/cloud-builders/gcloud
     script: |
       #!/usr/bin/env bash
       set -euo pipefail
-      FUNCTION="${TAG_NAME%-v*}"
-      VERSION="${TAG_NAME##*-v}"
-      echo "Deploying ${FUNCTION} version ${VERSION}"
+      REGION=europe-west3
+      VERSION_LABEL="v${TAG_NAME//./-}"   # labels can't contain dots: 0.1.0 -> v0-1-0
 
-      # Settings that differ per function
-      case "${FUNCTION}" in
-        extract)
-          EXTRA_FLAGS=(
-            --set-env-vars="BUCKET=${_BUCKET}"
-            --set-secrets="NASA_API_KEY=nasa-api-key:latest"
-          )
-          ;;
-        *)
-          echo "No deploy settings for '${FUNCTION}' yet" >&2
-          exit 1
-          ;;
-      esac
+      for dir in src/pipeline/functions/*/; do
+        FUNCTION="$(basename "${dir}")"
 
-      gcloud functions deploy "neo-${FUNCTION}" \
-        --gen2 \
-        --region=europe-west3 \
-        --runtime=python313 \
-        --source="src/pipeline/functions/${FUNCTION}" \
-        --entry-point="${FUNCTION}" \
-        --trigger-http \
-        --no-allow-unauthenticated \
-        --service-account="neo-${FUNCTION}@${PROJECT_ID}.iam.gserviceaccount.com" \
-        --max-instances=5 \
-        --update-labels="version=v${VERSION//./-}" \
-        "${EXTRA_FLAGS[@]}" \
-        --quiet
+        # Settings that differ per function
+        case "${FUNCTION}" in
+          extract)
+            EXTRA_FLAGS=(
+              --set-env-vars="BUCKET=${_BUCKET}"
+              --set-secrets="NASA_API_KEY=nasa-api-key:latest"
+            )
+            ;;
+          *)
+            echo "No deploy settings for '${FUNCTION}' in cloudbuild.yaml" >&2
+            exit 1
+            ;;
+        esac
+
+        FLAGS=(
+          --gen2
+          --region="${REGION}"
+          --runtime=python313
+          --source="${dir}"
+          --entry-point="${FUNCTION}"
+          --trigger-http
+          --no-allow-unauthenticated
+          --service-account="neo-${FUNCTION}@${PROJECT_ID}.iam.gserviceaccount.com"
+          --max-instances=5
+          "${EXTRA_FLAGS[@]}"
+        )
+
+        # Fingerprint of the function's files + its deploy settings.
+        # If the live function already carries this fingerprint, nothing changed: skip it.
+        FINGERPRINT="$( { find "${dir}" -type f -print0 | sort -z | xargs -0 cat; echo "${FLAGS[*]}"; } | sha256sum | cut -c1-16 )"
+        LIVE_FINGERPRINT="$(gcloud functions describe "neo-${FUNCTION}" --gen2 --region="${REGION}" \
+                              --format='value(labels.fingerprint)' 2>/dev/null || true)"
+
+        if [[ "${FINGERPRINT}" == "${LIVE_FINGERPRINT}" ]]; then
+          echo "neo-${FUNCTION}: unchanged, skipping"
+          continue
+        fi
+
+        echo "neo-${FUNCTION}: deploying ${TAG_NAME}"
+        gcloud functions deploy "neo-${FUNCTION}" "${FLAGS[@]}" \
+          --update-labels="version=${VERSION_LABEL},fingerprint=${FINGERPRINT}" \
+          --quiet
+      done
 
 options:
   automapSubstitutions: true       # TAG_NAME, PROJECT_ID and _BUCKET become variables inside the scripts
