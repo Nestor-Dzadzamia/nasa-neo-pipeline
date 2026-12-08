@@ -1,0 +1,56 @@
+# CI/CD: runs when a version tag is pushed, for example extract-v0.0.1
+#   1. tests:  run that function's unit tests
+#   2. deploy: deploy that function to Cloud Run functions in europe-west3
+# The trigger only fires for tags matching ^(extract|transform|load|launcher|workflow)-v\d+\.\d+\.\d+$
+
+steps:
+  - id: tests
+    name: python:3.13-slim
+    script: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      FUNCTION="${TAG_NAME%-v*}"
+      pip install --quiet --root-user-action=ignore -r "src/pipeline/functions/${FUNCTION}/requirements.txt" pytest
+      python -m pytest -q "tests/test_${FUNCTION}.py"
+
+  - id: deploy
+    name: gcr.io/cloud-builders/gcloud
+    script: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      FUNCTION="${TAG_NAME%-v*}"
+      VERSION="${TAG_NAME##*-v}"
+      echo "Deploying ${FUNCTION} version ${VERSION}"
+
+      # Settings that differ per function
+      case "${FUNCTION}" in
+        extract)
+          EXTRA_FLAGS=(
+            --set-env-vars="BUCKET=${_BUCKET}"
+            --set-secrets="NASA_API_KEY=nasa-api-key:latest"
+          )
+          ;;
+        *)
+          echo "No deploy settings for '${FUNCTION}' yet" >&2
+          exit 1
+          ;;
+      esac
+
+      gcloud functions deploy "neo-${FUNCTION}" \
+        --gen2 \
+        --region=europe-west3 \
+        --runtime=python313 \
+        --source="src/pipeline/functions/${FUNCTION}" \
+        --entry-point="${FUNCTION}" \
+        --trigger-http \
+        --no-allow-unauthenticated \
+        --service-account="neo-${FUNCTION}@${PROJECT_ID}.iam.gserviceaccount.com" \
+        --max-instances=5 \
+        --update-labels="version=v${VERSION//./-}" \
+        "${EXTRA_FLAGS[@]}" \
+        --quiet
+
+options:
+  automapSubstitutions: true       # TAG_NAME, PROJECT_ID and _BUCKET become variables inside the scripts
+  substitutionOption: ALLOW_LOOSE
+  logging: CLOUD_LOGGING_ONLY      # required when the build runs as its own service account (neo-deployer)
