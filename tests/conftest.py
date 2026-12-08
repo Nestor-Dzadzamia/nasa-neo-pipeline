@@ -15,3 +15,7 @@ def load_function(name: str):
 @pytest.fixture
 def extract_fn():
     return load_function("extract")
+
+@pytest.fixture
+def transform_fn():
+    return load_function("transform")

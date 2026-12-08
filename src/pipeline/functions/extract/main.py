@@ -53,7 +53,7 @@ def count_neos(text: str, day: date) -> int:
     return len(feed["near_earth_objects"].get(day.isoformat(), []))
 
 def raw_path(day: date) -> str:
-    return f"raw/neows/date={day.isoformat()}/feed.json"
+    return f"raw/neows/{day.isoformat()}/feed.json"
 
 
 @functions_framework.http

@@ -42,7 +42,7 @@ class FakeBucket:
 
 
 def test_raw_path(extract_fn):
-    assert extract_fn.raw_path(date(2026, 12, 6)) == "raw/neows/date=2026-12-06/feed.json"
+    assert extract_fn.raw_path(date(2026, 12, 6)) == "raw/neows/2026-12-06/feed.json"
 
 
 def test_parse_day_accepts_iso_date(extract_fn):
@@ -97,10 +97,10 @@ def test_extract_saves_redacted_feed_and_returns_uri(extract_fn, monkeypatch):
 
     assert result == {
         "date": DAY,
-        "raw_uri": f"gs://test-bucket/raw/neows/date={DAY}/feed.json",
+        "raw_uri": f"gs://test-bucket/raw/neows/{DAY}/feed.json",
         "neo_count": 2,
     }
-    saved = bucket.files[f"raw/neows/date={DAY}/feed.json"]
+    saved = bucket.files[f"raw/neows/{DAY}/feed.json"]
     assert FAKE_API_KEY not in saved
     assert "removed" in saved
 

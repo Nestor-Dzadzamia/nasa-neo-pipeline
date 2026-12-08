@@ -13,7 +13,7 @@ steps:
         pip install --quiet --root-user-action=ignore -r "${requirements}"
       done
       pip install --quiet --root-user-action=ignore pytest
-      python -m pytest -q tests
+      python -B -m pytest -q tests
 
   - id: deploy
     name: gcr.io/cloud-builders/gcloud
@@ -32,6 +32,11 @@ steps:
             EXTRA_FLAGS=(
               --set-env-vars="BUCKET=${_BUCKET}"
               --set-secrets="NASA_API_KEY=nasa-api-key:latest"
+            )
+            ;;
+          transform)
+            EXTRA_FLAGS=(
+              --set-env-vars="BUCKET=${_BUCKET}"
             )
             ;;
           *)
@@ -56,7 +61,7 @@ steps:
 
         # Fingerprint of the function's files + its deploy settings.
         # If the live function already carries this fingerprint, nothing changed: skip it.
-        FINGERPRINT="$( { find "${dir}" -type f -print0 | sort -z | xargs -0 cat; echo "${FLAGS[*]}"; } | sha256sum | cut -c1-16 )"
+        FINGERPRINT="$( { find "${dir}" -type f -not -path "*/__pycache__/*" -print0 | sort -z | xargs -0 cat; echo "${FLAGS[*]}"; } | sha256sum | cut -c1-16 )"
         LIVE_FINGERPRINT="$(gcloud functions describe "neo-${FUNCTION}" --gen2 --region="${REGION}" \
                               --format='value(labels.fingerprint)' 2>/dev/null || true)"
 
