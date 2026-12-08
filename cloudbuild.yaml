@@ -49,6 +49,7 @@ steps:
           --trigger-http
           --no-allow-unauthenticated
           --service-account="neo-${FUNCTION}@${PROJECT_ID}.iam.gserviceaccount.com"
+          --build-service-account="projects/${PROJECT_ID}/serviceAccounts/neo-deployer@${PROJECT_ID}.iam.gserviceaccount.com"
           --max-instances=5
           "${EXTRA_FLAGS[@]}"
         )
