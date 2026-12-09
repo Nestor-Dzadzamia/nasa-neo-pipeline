@@ -45,7 +45,7 @@ def load(request):
     job = get_bigquery_client().load_table_from_uri(processed_uri, destination, job_config=job_config())
     job.result()
 
-    print(f"load{day}: {job.output_rows} rows -> {destination}")
+    print(f"load {day}: {job.output_rows} rows -> {destination}")
     return {
         "date": day.isoformat(),
         "table": destination,
