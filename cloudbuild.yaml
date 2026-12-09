@@ -39,6 +39,11 @@ steps:
               --set-env-vars="BUCKET=${_BUCKET}"
             )
             ;;
+          load)
+            EXTRA_FLAGS=(
+              --set-env-vars="BIG_QUERY_TABLE=${PROJECT_ID}.nasa_neo.approaches"
+            )
+            ;;
           *)
             echo "No deploy settings for '${FUNCTION}' in cloudbuild.yaml" >&2
             exit 1
